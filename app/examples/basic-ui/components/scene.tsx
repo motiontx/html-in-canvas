@@ -3,13 +3,14 @@
 import { ContactShadows, Float, OrbitControls, Stage } from "@react-three/drei";
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useRef } from "react";
-import { HTMLTexture, Mesh, type ShaderMaterial } from "three";
+import { HTMLTexture, Mesh, type ShaderMaterial, type Texture } from "three";
 import { InteractionManager } from "three/addons/interaction/InteractionManager.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import { screenMaterial } from "./crt-effect";
+import { createLiveScreen } from "./live-screen";
 
-type ScreenMaterial = ShaderMaterial & { map: HTMLTexture | null };
+type ScreenMaterial = ShaderMaterial & { map: Texture | null };
 const material = screenMaterial as ScreenMaterial;
 
 const Mac = () => {
@@ -17,23 +18,58 @@ const Mac = () => {
   const { gl, camera } = useThree();
   const screenRef = useRef<Mesh>(null);
 
-  const interactions = useRef<InteractionManager | null>(null);
+  const interactions = useRef<{ update(): void } | null>(null);
 
   useEffect(() => {
     const element = document.getElementById("computer_screen");
-    if (!element) throw new Error("#computer_screen element not found");
+    const screen = screenRef.current;
+    if (!element || !screen) return;
 
-    const texture = new HTMLTexture(element);
+    const modern = createLiveScreen(gl, element, screen, camera);
+    let texture: Texture;
+    let dispose: () => void;
 
-    interactions.current = new InteractionManager();
+    if (modern) {
+      texture = modern.texture;
+      interactions.current = modern;
+      dispose = modern.dispose;
+    } else if ("texElementImage2D" in gl.getContext()) {
+      const legacy = new InteractionManager();
+      const originalParent = element.parentNode;
+      const originalNext = element.nextSibling;
+      const originalStyle = element.getAttribute("style");
+      texture = new HTMLTexture(element);
+      legacy.connect(gl, camera);
+      legacy.add(screen);
+      interactions.current = legacy;
+      dispose = () => {
+        legacy.disconnect();
+        texture.dispose();
+        if (element.parentNode === gl.domElement && originalParent) {
+          originalParent.insertBefore(
+            element,
+            originalNext?.parentNode === originalParent ? originalNext : null,
+          );
+        }
+        if (originalStyle === null) element.removeAttribute("style");
+        else element.setAttribute("style", originalStyle);
+      };
+    } else {
+      // No HTML-in-Canvas support: keep the plain DOM demo above the 3D scene.
+      element.classList.add("mac-screen-fallback");
+      return () => element.classList.remove("mac-screen-fallback");
+    }
 
     material.uniforms.map.value = texture;
     material.map = texture;
-
-    interactions.current.connect(gl, camera);
-    if (screenRef.current) interactions.current.add(screenRef.current);
-
     window.dispatchEvent(new Event("mac-canvas-ready"));
+
+    return () => {
+      interactions.current = null;
+      material.uniforms.map.value = null;
+      material.map = null;
+      dispose();
+    };
   }, [gl, camera]);
 
   useFrame(({ clock }) => {

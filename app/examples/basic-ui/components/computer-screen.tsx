@@ -111,12 +111,13 @@ export const ComputerScreen = () => {
   const [selectedPost, setSelectedPost] = useState<string | null>(null);
   const [windowOpen, setWindowOpen] = useState(true);
   const [zoomed, setZoomed] = useState(false);
-  const [clock, setClock] = useState(() => formatClock(new Date()));
+  const [clock, setClock] = useState("");
   const [hasRendered, setHasRendered] = useState(false);
   const elementRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const id = setInterval(() => setClock(formatClock(new Date())), 1000);
+    const tick = () => setClock(formatClock(new Date()));
+    const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, []);
 
